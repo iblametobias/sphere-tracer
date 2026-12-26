@@ -1,43 +1,49 @@
+from collections.abc import Callable
+from typing import TYPE_CHECKING
+
 import imgui
 from glm import vec3
-from dclasses import Sphere, Material
+
+from .dclasses import Material, Sphere
+
+if TYPE_CHECKING:
+    from .main import App
 
 
 class UI:
     """
     Handles the the UI
     """
-    def __init__(self, app):
+
+    def __init__(self, app: "App"):
         self.app = app
 
     def generate_frame(self):
         imgui.new_frame()
 
         self._raytraced_frame()
-
         self._target_sphere_editor()
-
-        self._sidebar("left", [
-            self._raytracer_settings,
-            self._world_settings
-        ])
-
-        self._sidebar("right", [
-            self._camera_controls
-        ])
-
+        self._sidebar("left", [self._raytracer_settings, self._world_settings])
+        self._sidebar("right", [self._camera_controls])
 
         imgui.render()
 
-    def _sidebar(self, position: str, contents: list[callable]):
-        pos_x = 0 if position == "left" else self.app.window_size[0] - self.app.SIDEBAR_WIDTH
+    def _sidebar(self, position: str, contents: list[Callable[[], None]]):
+        pos_x = (
+            0
+            if position == "left"
+            else self.app.window_size[0] - self.app.SIDEBAR_WIDTH
+        )
 
         imgui.set_next_window_position(pos_x, 0)
         imgui.set_next_window_size(self.app.SIDEBAR_WIDTH, self.app.window_size[1])
         imgui.begin(
             "##Sidebar" + position,  # No header/title bar
             False,
-            imgui.WINDOW_NO_TITLE_BAR | imgui.WINDOW_NO_RESIZE | imgui.WINDOW_NO_SAVED_SETTINGS | imgui.WINDOW_NO_MOVE
+            imgui.WINDOW_NO_TITLE_BAR
+            | imgui.WINDOW_NO_RESIZE
+            | imgui.WINDOW_NO_SAVED_SETTINGS
+            | imgui.WINDOW_NO_MOVE,
         )
 
         for content in contents:
@@ -59,14 +65,17 @@ class UI:
             | imgui.WINDOW_NO_SAVED_SETTINGS
             | imgui.WINDOW_NO_INPUTS
             | imgui.WINDOW_NO_BRING_TO_FRONT_ON_FOCUS
-            | imgui.WINDOW_NO_BACKGROUND
+            | imgui.WINDOW_NO_BACKGROUND,
         )
-        imgui.image(self.app.fbo.color_attachments[0].glo, *self.app.window_size)
+        imgui.image(self.app.fbo_prev_texture.glo, *self.app.window_size)
         imgui.end()
         imgui.pop_style_var()
 
     def _raytracer_settings(self):
-        if not imgui.collapsing_header("Raytracer Settings", flags=imgui.TREE_NODE_DEFAULT_OPEN)[0]: return
+        if not imgui.collapsing_header(
+            "Raytracer Settings", flags=imgui.TREE_NODE_DEFAULT_OPEN
+        ):
+            return
 
         imgui.set_next_item_width(160)
         _, self.app.rays_per_pixel = imgui.slider_int(
@@ -85,7 +94,10 @@ class UI:
             self.app.reset_accumulation()
 
     def _world_settings(self):
-        if not imgui.collapsing_header("World Settings", flags=imgui.TREE_NODE_DEFAULT_OPEN)[0]: return
+        if not imgui.collapsing_header(
+            "World Settings", flags=imgui.TREE_NODE_DEFAULT_OPEN
+        ):
+            return
 
         _, filename = imgui.input_text("World Name", "Default World")
 
@@ -99,15 +111,15 @@ class UI:
         changed_skybox, self.app.skyBoxLightStrength = imgui.slider_float(
             "Skybox Light Strength",
             self.app.skyBoxLightStrength,
-            0.0, 1.0, format="%.2f"
+            0.0,
+            1.0,
+            format="%.2f",
         )
         if changed_skybox:
             self.app.reset_accumulation()
 
         changed_density, self.app.density = imgui.slider_float(
-            "Density",
-            self.app.density,
-            0.0, 1.0, format="%.2f"
+            "Density", self.app.density, 0.0, 1.0, format="%.2f"
         )
         if changed_density:
             self.app.reset_accumulation()
@@ -128,27 +140,33 @@ class UI:
             self.app.reset_accumulation()
 
         if remove_indices:
-            self.app.program["sphereAmount"].value = len(self.app.spheres)
+            self.app.uniform("sphereAmount").value = len(self.app.spheres)
             for i, sphere in enumerate(self.app.spheres):
                 self.app.load_dataclass_to_uniform(sphere, f"spheres[{i}]")
 
         if imgui.button("Add Sphere"):
             r = 1.0
             new_sphere = Sphere(
-                center=self.app.camera.position + self.app.camera.forward * 2 * r, 
-                radius=r, material=Material()
+                center=self.app.camera.position + self.app.camera.forward * 2 * r,
+                radius=r,
+                material=Material(),
             )
             self.app.spheres.append(new_sphere)
             new_sphere_index = len(self.app.spheres) - 1
             self.app.reset_accumulation()
-            self.app.load_dataclass_to_uniform(self.app.spheres[new_sphere_index], f"spheres[{new_sphere_index}]")
+            self.app.load_dataclass_to_uniform(
+                self.app.spheres[new_sphere_index], f"spheres[{new_sphere_index}]"
+            )
 
         if imgui.button("Print all"):
             print(self.app.spheres)
 
     def _camera_controls(self):
-        if not imgui.collapsing_header("Camera Controls", flags=imgui.TREE_NODE_DEFAULT_OPEN)[0]: return
-        
+        if not imgui.collapsing_header(
+            "Camera Controls", flags=imgui.TREE_NODE_DEFAULT_OPEN
+        ):
+            return
+
         imgui.text(
             f"Position: ({self.app.camera.position.x:6.2f}, {self.app.camera.position.y:6.2f}, {self.app.camera.position.z:6.2f})"
         )
@@ -167,46 +185,58 @@ class UI:
         )
         imgui.set_next_item_width(100)
         _, self.app.camera.movement_speed = imgui.drag_float(
-            "Movement Speed", self.app.camera.movement_speed, 0.02, 0.5, 5.0, format="%.2f"
+            "Movement Speed",
+            self.app.camera.movement_speed,
+            0.02,
+            0.5,
+            5.0,
+            format="%.2f",
         )
         _, self.app.camera.allow_sprint = imgui.checkbox(
             "Allow Sprint", self.app.camera.allow_sprint
         )
         imgui.set_next_item_width(100)
         _, self.app.camera.sprint_speed_multiplier = imgui.drag_float(
-            "Sprint Speed Multiplier", self.app.camera.sprint_speed_multiplier, 0.05, 2.0, 20.0, format="%.2f"
+            "Sprint Speed Multiplier",
+            self.app.camera.sprint_speed_multiplier,
+            0.05,
+            2.0,
+            20.0,
+            format="%.2f",
         )
 
     def _sphere_editor(self, sphere: Sphere, index: int) -> bool:
 
         # --- Position ---
         imgui.set_next_item_width(160)
-        center_changed, *new_center = imgui.drag_float3(
-            "Center", *tuple(sphere.center), 0.01, format="%.2f"
+        center_changed, new_center = imgui.drag_float3(
+            "Center", *tuple(sphere.center), change_speed=0.01, format="%.2f"
         )
         if center_changed:
             sphere.center = vec3(*new_center)
-            self.app.program[f"spheres[{index}].center"].write(sphere.center)
+            self.app.uniform(f"spheres[{index}].center").write(sphere.center)
             self.app.reset_accumulation()
 
         # --- Radius ---
         imgui.set_next_item_width(160)
         radius_changed, sphere.radius = imgui.drag_float(
-            f"Radius", sphere.radius, 0.01, 0, 100.0, format="%.2f"
+            "Radius", sphere.radius, 0.01, 0, 100.0, format="%.2f"
         )
         if radius_changed:
-            self.app.program[f"spheres[{index}].radius"].value = sphere.radius
+            self.app.uniform(f"spheres[{index}].radius").value = sphere.radius
             self.app.reset_accumulation()
 
         # --- Material ---
         # Color (RGB sliders)
         imgui.set_next_item_width(160)
         color_changed, *new_color = imgui.color_edit3(
-            "Albedo", *tuple(sphere.material.color)
+            "Albedo", *tuple(sphere.material.color), flags=0
         )
         if color_changed:
             sphere.material.color = vec3(*new_color)
-            self.app.program[f"spheres[{index}].material.color"].write(sphere.material.color)
+            self.app.uniform(f"spheres[{index}].material.color").write(
+                sphere.material.color
+            )
             self.app.reset_accumulation()
         # Smoothness
         imgui.set_next_item_width(160)
@@ -214,16 +244,20 @@ class UI:
             "Smoothness", sphere.material.smoothness, 0.0, 1.0, format="%.2f"
         )
         if changed_smooth:
-            self.app.program[f"spheres[{index}].material.smoothness"].value = (sphere.material.smoothness)
+            self.app.uniform(
+                f"spheres[{index}].material.smoothness"
+            ).value = sphere.material.smoothness
             self.app.reset_accumulation()
         # Emission Color (RGB sliders)
         imgui.set_next_item_width(160)
         emission_changed, *new_emission = imgui.color_edit3(
-            "Emission", *tuple(sphere.material.emissionColor)
+            "Emission", *tuple(sphere.material.emissionColor), flags=0
         )
         if emission_changed:
             sphere.material.emissionColor = vec3(*new_emission)
-            self.app.program[f"spheres[{index}].material.emissionColor"].write(sphere.material.emissionColor)
+            self.app.uniform(f"spheres[{index}].material.emissionColor").write(
+                sphere.material.emissionColor
+            )
             self.app.reset_accumulation()
         # Emission Strength
         imgui.set_next_item_width(160)
@@ -231,26 +265,29 @@ class UI:
             "Brightness", sphere.material.emissionStrength, 0.01, 0, 5, format="%.2f"
         )
         if changed_em_strength:
-            self.app.program[f"spheres[{index}].material.emissionStrength"].value = (sphere.material.emissionStrength)
+            self.app.uniform(
+                f"spheres[{index}].material.emissionStrength"
+            ).value = sphere.material.emissionStrength
             self.app.reset_accumulation()
-
 
         # Remove button
         remove = imgui.button(f"Remove##{index}")
         return remove
-    
+
     def _target_sphere_editor(self):
         targeted_sphere_index = self.app.target_sphere_index()
-        if targeted_sphere_index == -1: return 
+        if targeted_sphere_index == -1:
+            return
 
-        imgui.begin("Targetted Sphere", True, 
-            flags=imgui.WINDOW_NO_RESIZE
+        imgui.begin("Targetted Sphere", True, flags=imgui.WINDOW_NO_RESIZE)
+        delete = self._sphere_editor(
+            self.app.spheres[targeted_sphere_index], targeted_sphere_index
         )
-        delete = self._sphere_editor(self.app.spheres[targeted_sphere_index], targeted_sphere_index)
         imgui.end()
 
-        if not delete: return
-        
+        if not delete:
+            return
+
         self.app.reset_accumulation()
         del self.app.spheres[targeted_sphere_index]
         for i, sphere in enumerate(self.app.spheres):

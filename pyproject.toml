@@ -1,0 +1,24 @@
+[project]
+name = "sphere_tracer"
+version = "0.1.0"
+description = "A simple path tracer"
+readme = "README.md"
+requires-python = ">=3.11,<3.12"
+dependencies = [
+    "moderngl_window",
+    "pyglm",
+    "imgui",
+    "moderngl>=5.13.0",
+]
+
+[project.scripts]
+sphere-tracer = "sphere_tracer.main:App.run"
+
+[build-system]
+requires = ["uv_build>=0.14.0,<0.15.0"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "basedpyright>=1.40.3",
+]

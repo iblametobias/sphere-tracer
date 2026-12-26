@@ -1,10 +1,12 @@
-from glm import vec3
 from dataclasses import dataclass, field
+
+from glm import vec3
+
 
 @dataclass
 class Material:
     """
-    Represents the Material struct in the shader 
+    Represents the Material struct in the shader
     """
     color: vec3 = field(default_factory=lambda: vec3(0))
     smoothness: float = 0
@@ -16,8 +18,8 @@ class Material:
 @dataclass
 class Sphere:
     """
-    Represents the Sphere struct in the shader 
+    Represents the Sphere struct in the shader
     """
     center: vec3
     radius: float
-    material: Material = field(default_factory=Material())
+    material: Material = field(default_factory=Material)

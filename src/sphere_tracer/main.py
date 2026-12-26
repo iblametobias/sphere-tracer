@@ -1,21 +1,23 @@
-import moderngl_window as mglw
-from moderngl_window.integrations.imgui import ModernglWindowRenderer
-import imgui
-
-from glm import sqrt
-from glm import normalize, length, dot
-from glm import vec2, vec3
-
-from pathlib import Path
-from pickle import load, dump  
 from dataclasses import is_dataclass
+from pathlib import Path
+from pickle import dump, load
+from sys import modules
 
-from camera import Camera
-from ui import UI
-from dclasses import Sphere
+import imgui
+from glm import dot, length, normalize, sqrt, vec2, vec3
+from moderngl import Uniform
+from moderngl_window.context.base.window import WindowConfig
+from moderngl_window.integrations.imgui import ModernglWindowRenderer
+
+from . import dclasses
+from .camera import Camera
+from .dclasses import Sphere
+from .ui import UI
+
+modules["dclasses"] = dclasses # Backward compatibility with old pickle world
 
 
-class App(mglw.WindowConfig):
+class App(WindowConfig):
     gl_version = (4, 6)
     window_size = (1600, 900)
     title = "Raytracer"
@@ -27,16 +29,14 @@ class App(mglw.WindowConfig):
         # Initialize ModernGL Window and ImGui
         super().__init__(**kwargs)
         imgui.create_context()
-        self.wnd.ctx.error 
+        _ = self.wnd.ctx.error
 
         # Compile shaders
-        self.program =  self.load_program(
-            vertex_shader="shaders/quad.glsl", 
-            fragment_shader="shaders/raytrace.glsl"
+        self.program = self.load_program(
+            vertex_shader="shaders/quad.glsl", fragment_shader="shaders/raytrace.glsl"
         )
         # Vertex Array Object for the fullscreen quad displaying the raytraced render
         self.vao = self.ctx.vertex_array(self.program, [])
-
 
         # Constants
         self.SIDEBAR_WIDTH = 270
@@ -60,47 +60,45 @@ class App(mglw.WindowConfig):
         self.load_world("Default World")
 
         # Framebuffers for temporal accumulation
-        self.fbo = self.ctx.framebuffer(
-            color_attachments=self.ctx.texture(self.window_size, 4)
-        )
-        self.fbo_prev = self.ctx.framebuffer(    
-            color_attachments=self.ctx.texture(self.window_size, 4)
-        )
+        self.fbo_texture = self.ctx.texture(self.window_size, 4)
+        self.fbo_prev_texture = self.ctx.texture(self.window_size, 4)
 
-        self.ui_renderer.register_texture(self.fbo.color_attachments[0])
-        self.ui_renderer.register_texture(self.fbo_prev.color_attachments[0])
+        self.fbo = self.ctx.framebuffer(color_attachments=[self.fbo_texture])
+        self.fbo_prev = self.ctx.framebuffer(color_attachments=[self.fbo_prev_texture])
+
+        self.ui_renderer.register_texture(self.fbo_texture)
+        self.ui_renderer.register_texture(self.fbo_prev_texture)
 
         # Initialize uniforms
         self.update_uniforms()
-
 
     def update_uniforms(self):
         """Updates all uniforms except for spheres."""
 
         # World
-        self.program["density"].value = self.density
-        self.program["skyboxLightStrength"].value = self.skyBoxLightStrength
-        self.program["sphereAmount"].value = len(self.spheres)
+        self.uniform("density").value = self.density
+        self.uniform("skyboxLightStrength").value = self.skyBoxLightStrength
+        self.uniform("sphereAmount").value = len(self.spheres)
 
         # Simulation
-        self.program["resolution"].write(self.render_resolution)
-        self.program["fov"] = self.camera.fov
+        self.uniform("resolution").write(self.render_resolution)
+        self.uniform("fov").value = self.camera.fov
 
-        self.program["forward"].write(self.camera.forward)
-        self.program["right"].write(self.camera.right)
-        self.program["up"].write(self.camera.up)
-        self.program["position"].write(self.camera.position)
+        self.uniform("forward").write(self.camera.forward)
+        self.uniform("right").write(self.camera.right)
+        self.uniform("up").write(self.camera.up)
+        self.uniform("position").write(self.camera.position)
 
-        self.program["raysPerPixel"].value = self.rays_per_pixel
-        self.program["maxBounceLimit"].value = self.max_bounce_limit
+        self.uniform("raysPerPixel").value = self.rays_per_pixel
+        self.uniform("maxBounceLimit").value = self.max_bounce_limit
 
-        self.fbo_prev.color_attachments[0].use(location=0)
-        self.program["prev"].value = 0
-        self.program["accumulationFrame"].value = self.accumulation_frame
+        self.fbo_prev_texture.use(location=0)
+        self.uniform("prev").value = 0
+        self.uniform("accumulationFrame").value = self.accumulation_frame
 
     def load_world(self, filename: str):
         """Loads a world from a file."""
-        path = self.resource_dir / "worlds" / f"{filename}.world"   
+        path = self.resource_dir / "worlds" / f"{filename}.world"
         if not path.exists():
             print(f"World file {path} does not exist.")
             return
@@ -108,8 +106,8 @@ class App(mglw.WindowConfig):
             self.spheres, self.skyBoxLightStrength = load(f)
 
         self.reset_accumulation()
-        
-        self.program["sphereAmount"].value = len(self.spheres)
+
+        self.uniform("sphereAmount").value = len(self.spheres)
         for i, sphere in enumerate(self.spheres):
             self.load_dataclass_to_uniform(sphere, f"spheres[{i}]")
 
@@ -122,8 +120,8 @@ class App(mglw.WindowConfig):
             dump((self.spheres, self.skyBoxLightStrength), f)
         print(f"World saved to {path}")
 
-    def on_render(self, time: float, frametime: float):
-        self.delta_time = frametime
+    def on_render(self, time: float, frame_time: float):
+        self.delta_time = frame_time
 
         # Prepare the framebuffer for rendering
         self.fbo.use()
@@ -143,11 +141,22 @@ class App(mglw.WindowConfig):
 
         # Swap FBOs for next frame
         self.fbo, self.fbo_prev = self.fbo_prev, self.fbo
+        self.fbo_texture, self.fbo_prev_texture = (
+            self.fbo_prev_texture,
+            self.fbo_texture,
+        )
 
         # Render the UI to the default framebuffer
         self.wnd.use()
         self.ui.generate_frame()
         self.ui_renderer.render(imgui.get_draw_data())
+
+    def uniform(self, name: str) -> Uniform:
+        member = self.program[name]
+        if not isinstance(member, Uniform):
+            raise TypeError(f"{name!r} is not a uniform")
+
+        return member
 
     def update_accumulation(self):
         if not self.allow_accumulation:
@@ -155,7 +164,7 @@ class App(mglw.WindowConfig):
             return
         self.accumulation_frame += 1
         self.accumulation_time += self.delta_time
-        
+
     def reset_accumulation(self):
         self.accumulation_frame = 0
         self.accumulation_time = 0.0
@@ -171,14 +180,18 @@ class App(mglw.WindowConfig):
         if self.wnd.is_key_pressed(self.wnd.keys.D):
             move += vec3(1, 0, 0)
         if length(move) < 1e-6:
-            return 
+            return
         self.reset_accumulation()
         move = normalize(move)
         if self.wnd.is_key_pressed(self.wnd.keys.LEFT_SHIFT):
-            move *= self.camera.sprint_speed_multiplier if self.camera.allow_sprint else 1
+            move *= (
+                self.camera.sprint_speed_multiplier if self.camera.allow_sprint else 1
+            )
         self.camera.move_forward(move)
 
-    def ray_sphere_intersection(self, ray_origin: vec3, ray_direction: vec3, sphere: Sphere) -> float:
+    def ray_sphere_intersection(
+        self, ray_origin: vec3, ray_direction: vec3, sphere: Sphere
+    ) -> float:
         """Returns the distance to the intersection point if the ray intersects the sphere, otherwise -1."""
 
         offset_ray_origin = ray_origin - sphere.center
@@ -200,7 +213,7 @@ class App(mglw.WindowConfig):
         ray_origin = self.camera.position
         ray_direction = self.camera.forward
 
-        closest_distance = float('inf')
+        closest_distance = float("inf")
         closest_index = -1
         for i, sphere in enumerate(self.spheres):
             distance = self.ray_sphere_intersection(ray_origin, ray_direction, sphere)
@@ -214,25 +227,37 @@ class App(mglw.WindowConfig):
 
     def load_dataclass_to_uniform(self, dclass, uniform_name: str):
         for key, value in dclass.__dict__.items():
-            addr = ".".join((uniform_name, key))
+            addr = f"{uniform_name}.{key}"
             if is_dataclass(value):
-                self.load_dataclass_to_uniform(value, addr) 
+                self.load_dataclass_to_uniform(value, addr)
             else:
                 # print(f"Setting uniform {addr} to {value}")
-                self.program[addr].value = value
+                self.uniform(addr).value = value
 
     def on_resize(self, width: int, height: int):
-        self.window_size = width, height
-        self.render_resolution = vec2(self.window_size)
+        self.window_size = (width, height)
+        self.render_resolution = vec2(width, height)
 
+        # Release old framebuffers and textures
+        self.fbo.release()
+        self.fbo_prev.release()
+        self.fbo_texture.release()
+        self.fbo_prev_texture.release()
+
+        # Create new textures
+        self.fbo_texture = self.ctx.texture(self.window_size, 4)
+        self.fbo_prev_texture = self.ctx.texture(self.window_size, 4)
+
+        # Attach textures to framebuffers
         self.fbo = self.ctx.framebuffer(
-            color_attachments=self.ctx.texture(self.window_size, 4)
+            color_attachments=[self.fbo_texture]
         )
         self.fbo_prev = self.ctx.framebuffer(
-            color_attachments=self.ctx.texture(self.window_size, 4)
+            color_attachments=[self.fbo_prev_texture]
         )
-        self.ui_renderer.register_texture(self.fbo.color_attachments[0])
-        self.ui_renderer.register_texture(self.fbo_prev.color_attachments[0])
+
+        self.ui_renderer.register_texture(self.fbo_texture)
+        self.ui_renderer.register_texture(self.fbo_prev_texture)
         self.ui_renderer.resize(width, height)
 
         self.reset_accumulation()
@@ -245,8 +270,11 @@ class App(mglw.WindowConfig):
 
     def on_mouse_drag_event(self, x, y, dx, dy):
         if not imgui.get_io().want_capture_mouse:
-            if dx or dy: self.reset_accumulation()
-            self.camera.rotate(dx * self.camera.sensitivity, -dy * self.camera.sensitivity)
+            if dx or dy:
+                self.reset_accumulation()
+            self.camera.rotate(
+                dx * self.camera.sensitivity, -dy * self.camera.sensitivity
+            )
         self.ui_renderer.mouse_drag_event(x, y, dx, dy)
 
     def on_mouse_scroll_event(self, x_offset, y_offset):
@@ -260,7 +288,7 @@ class App(mglw.WindowConfig):
 
     def on_unicode_char_entered(self, char):
         self.ui_renderer.unicode_char_entered(char)
-      
+
 
 if __name__ == "__main__":
     App.run()
