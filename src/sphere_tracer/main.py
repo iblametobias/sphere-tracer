@@ -60,8 +60,8 @@ class App(WindowConfig):
         self.load_world("Default World")
 
         # Framebuffers for temporal accumulation
-        self.fbo_texture = self.ctx.texture(self.window_size, 4)
-        self.fbo_prev_texture = self.ctx.texture(self.window_size, 4)
+        self.fbo_texture = self.ctx.texture(self.window_size, 4, dtype="f4")
+        self.fbo_prev_texture = self.ctx.texture(self.window_size, 4, dtype="f4")
 
         self.fbo = self.ctx.framebuffer(color_attachments=[self.fbo_texture])
         self.fbo_prev = self.ctx.framebuffer(color_attachments=[self.fbo_prev_texture])
@@ -245,8 +245,8 @@ class App(WindowConfig):
         self.fbo_prev_texture.release()
 
         # Create new textures
-        self.fbo_texture = self.ctx.texture(self.window_size, 4)
-        self.fbo_prev_texture = self.ctx.texture(self.window_size, 4)
+        self.fbo_texture = self.ctx.texture(self.window_size, 4, dtype="f4")
+        self.fbo_prev_texture = self.ctx.texture(self.window_size, 4, dtype="f4")
 
         # Attach textures to framebuffers
         self.fbo = self.ctx.framebuffer(

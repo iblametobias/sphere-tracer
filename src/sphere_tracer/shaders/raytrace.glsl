@@ -157,43 +157,52 @@ vec3 GetEnvironmentLight(Ray ray) {
 }
 
 
-float TraverseVolume(Ray from, float distance_, inout uint rngState) {
-    float rayLength = distance_;
-    float scatterPos = -log(1 - Rand(rngState)) / density;
-    return (scatterPos < rayLength) ? scatterPos : -1.0;
+const float FOG_RADIUS = 30.0; // fog fills a sphere around the world origin
+
+// Returns the distance to a fog scatter event before maxDistance, or -1.
+// ray.direction must be normalized.
+float TraverseVolume(Ray ray, float maxDistance, inout uint rngState) {
+    if (density <= 0.0) return -1.0;
+
+    float b = dot(ray.origin, ray.direction);
+    float disc = b * b - dot(ray.origin, ray.origin) + FOG_RADIUS * FOG_RADIUS;
+    if (disc <= 0.0) return -1.0;
+
+    float enter = max(-b - sqrt(disc), 0.0);
+    float exit_ = min(-b + sqrt(disc), maxDistance);
+    if (enter >= exit_) return -1.0;
+
+    float t = enter - log(1.0 - Rand(rngState)) / density;
+    return (t < exit_) ? t : -1.0;
 }
 
 Ray BounceRayVolume(Ray ray, vec3 position, inout uint rngState) {
     vec3 scatterDirection = RandDirection(rngState);
     ray.origin = position;
     ray.direction = scatterDirection;
-    // ray.direction = normalize(scatterDirection + ray.direction);
     return ray;
 }
 
 Ray BounceRaySurface(Ray ray, Hit hit, inout uint rngState) {
     vec3 diffuse = normalize(hit.normal + RandDirection(rngState));
     vec3 specular = reflect(ray.direction, hit.normal);
-    ray.direction = mix(diffuse, specular, hit.material.smoothness);
+    ray.direction = normalize(mix(diffuse, specular, hit.material.smoothness));
     ray.origin = hit.position;
     return ray;
 }
 
-const int maxVolumeBounces = 2;
 vec3 Trace(Ray ray, inout uint rngState) {
     vec3 incomingLight = vec3(0);
     vec3 rayColor = vec3(1);
-
-    int volumeBounces = 0;
 
     for (int i = 0; i <= maxBounceLimit; i++) {
         Hit hit = CalculateRayCollision(ray);
         float volumeTravelDistance = TraverseVolume(ray, hit.distance_, rngState);
 
-        if (volumeTravelDistance != -1.0 && volumeBounces < maxVolumeBounces) {
+        if (volumeTravelDistance >= 0.0) {
             vec3 volumeScatterPosition = ray.origin + ray.direction * volumeTravelDistance;
             ray = BounceRayVolume(ray, volumeScatterPosition, rngState);
-            volumeBounces++;
+            continue; // the old surface hit belongs to the old ray
         }
 
         if (!hit.happened) {
